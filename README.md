@@ -4,13 +4,13 @@
 
 Feature engineering research for predicting household wealth from mobile phone data (Call Detail Records). Features are evaluated against real 2018 Togo CDR data on a Google Cloud Run leaderboard.
 
-> **Best result:** Featurizer 3 ranked **#1 of 10 researchers**, advancing CIDER's R² from **0.19 → 0.23** on real Togo CDR data.
+> **Best result:** Featurizer 3 ranked **#1 of 10 researchers**, advancing CIDER's R² from **0.19 → 0.23** on real Togo CDR data. The v6 GCN lifts holdout R² to **0.31** when merged with CIDER baseline features.
 
 ---
 
 ## Background
 
-The [Global Opportunity Lab](https://gol.berkeley.edu) develops algorithms to identify the poorest households in low-income countries, so that partners (World Food Programme, GiveDirectly, World Bank) can direct cash transfers to those most in need. This repository contains feature engineering work for [CIDER](https://global-policy-lab.github.io/cider-documentation/intro.html), an open-source toolkit that converts raw mobile phone network data into machine learning features.
+The [Global Opportunity Lab](https://gol.berkeley.edu) develops algorithms to identify the poorest households in low-income countries, so partners (World Food Programme, GiveDirectly, World Bank) can direct cash transfers to those most in need. This repository contains feature engineering work for [CIDER](https://global-policy-lab.github.io/cider-documentation/intro.html), an open-source toolkit that converts raw mobile phone network data into machine learning features.
 
 The core task: given raw CDR (Call Detail Records) and mobile money transaction logs, engineer features that predict household consumption/wealth.
 
@@ -20,9 +20,10 @@ The core task: given raw CDR (Call Detail Records) and mobile money transaction 
 
 | Submission | Name | Key Approach | Real-Data R² |
 |---|---|---|---|
-| `featurizer_submission_3` | `usage_features` | Multi-source behavioral (CDR + MM + mobile data) | **0.23** ← #1 |
-| `featurizer_submission_2` | `mm_convolution` | Mobile money recency convolution | — |
-| `featurizer_submission_1` | `n_significant_places` | Mobility geography | — |
+| [`v3_multisource/featurizer_submission_3.py`](src/featurizers/v3_multisource/featurizer_submission_3.py) | `usage_features` | Multi-source behavioral (CDR + MM + mobile data) | **0.23** ← #1 |
+| [`v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py) | 2-layer GCN | 2-hop graph embedding + JK-Net output | **0.31** (merged) |
+| [`v2_mm_convolution/featurizer_submission_2.py`](src/featurizers/v2_mm_convolution/featurizer_submission_2.py) | `mm_convolution` | Mobile money recency convolution | — |
+| [`v1_mobility/featurizer_submission_1.py`](src/featurizers/v1_mobility/featurizer_submission_1.py) | `n_significant_places` | Mobility geography | — |
 
 *R² measured via nested cross-validation (3-fold outer × 3-fold inner GridSearchCV) with Lasso and Random Forest against real 2018 Togo CDR consumption labels.*
 
@@ -36,30 +37,33 @@ GOL-CDR-wealth-prediction/
 ├── README.md
 ├── LICENSE
 ├── requirements.txt
+├── submission_quickstart.ipynb          # POST a featurizer to the eval server
 │
-├── submission_quickstart.ipynb       # Submit a Featurizer to the eval server
+├── src/
+│   └── featurizers/
+│       ├── v1_mobility/                 # n_significant_places
+│       ├── v2_mm_convolution/           # recency-weighted mobile money
+│       ├── v3_multisource/              # CDR + MM + mobile data behavioral ★ #1
+│       ├── v4_spectral/                 # Laplacian eigenvector embeddings + MM
+│       ├── v5_gcn/                      # 1-layer GCN (NumPy/SciPy, from scratch)
+│       └── v6_gcn/                      # 2-layer GCN, JK-Net multi-scale output
 │
-├── featurizer_submission_1.py        # v1: Mobility — n_significant_places
-├── featurizer_submission_2.py        # v2: Mobile money convolution features
-├── featurizer_submission_3.py        # v3: Multi-source behavioral [BEST — #1]
-├── featurizer_submission_3.1.py      # v3 variant
-├── featurizer_submission_3.2.py      # v3 variant
-├── featurizer_submission_3.3.py      # v3 variant
-├── featurizer_submission_3.4.py      # v3 variant
-├── featurizer_submission_3.5.py      # v3 variant
-├── featurizer_submission_4.py        # v4: Spectral graph embeddings + MM
-├── featurizer_submission_4.1.py      # v4 variant
-├── featurizer_submission_4.2.py      # v4 variant
-├── featurizer_submission_4.3.py      # v4 variant
-├── featurizer_submission_4.4.py      # v4 variant
-├── featurizer_submission_5.py        # v5: Graph Convolutional Network (GCN)
+├── notebooks/
+│   ├── mobility_features.ipynb          # v1 exploration
+│   ├── mm_convolution.ipynb             # v2 convolution + ML eval pipeline
+│   ├── usage_features.ipynb             # v3 behavioral feature exploration
+│   ├── gcn.ipynb                        # v5/v6 GCN implementation + training
+│   ├── scratch.ipynb                    # testing / sandbox
+│   └── gnn_tsne.png                     # t-SNE of GCN embeddings
 │
-├── CDR\ (n_significant_places).ipynb # Notebook: mobility feature exploration
-├── CDR\ mm_convolusion.ipynb         # Notebook: mobile money convolution + ML eval
-├── CDR\ usage.ipynb                  # Notebook: CDR behavioral feature exploration
-├── CDR\ test.ipynb                   # Notebook: scratch/testing
-└── CDR\ GCN.ipynb                    # Notebook: GCN implementation + training
+└── references/                           # cited papers (PDF)
+    ├── Kingma_et_al_2015_Adam.pdf
+    ├── Kipf_et_al_2017_GCN.pdf
+    ├── Wang_et_al_2026_Lions_and_Muons.pdf
+    └── Xu_et_al_2019_How_Powerful_are_GNNs.pdf
 ```
+
+Each `src/featurizers/<version>/` folder contains the headline submission plus the experimental variants explored during that iteration (e.g., `featurizer_submission_3.py` is the #1 submission; `3.1`–`3.5` are ablations).
 
 > **Data directories (`togo/`, `malawi/`) are excluded** from this repository. Raw CDR data is proprietary and managed separately.
 
@@ -91,7 +95,7 @@ All inputs are pandas DataFrames matching the column schemas in the `togo/` and 
 
 ## Submission Progression
 
-### v1 — `n_significant_places` ([featurizer_submission_1.py](featurizer_submission_1.py))
+### v1 — `n_significant_places` ([src/featurizers/v1_mobility/featurizer_submission_1.py](src/featurizers/v1_mobility/featurizer_submission_1.py))
 **Approach:** Counts the number of distinct ~1.1 km grid cells a user placed calls from, as a proxy for geographic mobility.
 
 **Key idea:** Wealthier users (traders, professionals) visit more locations; subsistence farmers stay local. Latitude/longitude are rounded to 2 decimal places (~1.1 km grid) to suppress noise from adjacent antennas.
@@ -100,7 +104,7 @@ All inputs are pandas DataFrames matching the column schemas in the `togo/` and 
 
 ---
 
-### v2 — Mobile Money Convolution ([featurizer_submission_2.py](featurizer_submission_2.py))
+### v2 — Mobile Money Convolution ([src/featurizers/v2_mm_convolution/featurizer_submission_2.py](src/featurizers/v2_mm_convolution/featurizer_submission_2.py))
 **Approach:** Applies 1D convolution with exponential decay kernels over daily mobile money activity to produce recency-weighted features.
 
 **Key idea:** Recent transactions carry more signal than old ones. An exponential kernel (`τ=30`) weights the last 30 days heavily before computing trend, burstiness, and peak statistics.
@@ -109,7 +113,7 @@ All inputs are pandas DataFrames matching the column schemas in the `togo/` and 
 
 ---
 
-### v3 — Multi-Source Behavioral Features ([featurizer_submission_3.py](featurizer_submission_3.py)) ★ #1
+### v3 — Multi-Source Behavioral Features ([src/featurizers/v3_multisource/featurizer_submission_3.py](src/featurizers/v3_multisource/featurizer_submission_3.py)) ★ #1
 **Approach:** Combines 16 features across CDR behavioral signals, social network dynamics, mobile money, and mobile data usage.
 
 **Key idea:** No single data source alone predicts wealth well. Combining CDR activity patterns, social contact retention, mobile money inclusion, and data usage creates a richer behavioral fingerprint.
@@ -126,7 +130,7 @@ All inputs are pandas DataFrames matching the column schemas in the `togo/` and 
 
 ---
 
-### v4 — Spectral Graph Embeddings ([featurizer_submission_4.py](featurizer_submission_4.py))
+### v4 — Spectral Graph Embeddings ([src/featurizers/v4_spectral/featurizer_submission_4.py](src/featurizers/v4_spectral/featurizer_submission_4.py))
 **Approach:** Computes the top-k Laplacian eigenvectors of the CDR call graph as node embeddings, combined with mobile money convolution features.
 
 **Key idea:** Spectral embeddings capture community structure and 2-hop+ neighborhood information that per-node features miss. Users embedded near wealthier neighbors inherit some of that signal via homophily.
@@ -135,14 +139,27 @@ All inputs are pandas DataFrames matching the column schemas in the `togo/` and 
 
 ---
 
-### v5 — Graph Convolutional Network ([featurizer_submission_5.py](featurizer_submission_5.py))
-**Approach:** Implements a 2-layer GCN (Kipf & Welling, ICLR 2017) from scratch using NumPy/SciPy, trained semi-supervised on a proxy target (`log_mobiledata_days`, r=0.634 with consumption).
+### v5 — Graph Convolutional Network (1-layer) ([src/featurizers/v5_gcn/featurizer_submission_5.py](src/featurizers/v5_gcn/featurizer_submission_5.py))
+**Approach:** Implements a 1-layer GCN (Kipf & Welling, ICLR 2017) from scratch using NumPy/SciPy, trained semi-supervised on a proxy target (`log_mobiledata_days`, r=0.634 with consumption).
 
-**Key idea:** Consumption labels are unavailable at featurize time, so the GCN is trained to predict mobile data usage as a proxy. The graph structure propagates signal to unlabeled nodes via homophily. No PyTorch dependency — pure NumPy/SciPy for eval server compatibility.
+**Key idea:** Consumption labels are unavailable at featurize time, so the GCN is trained to predict mobile data usage as a proxy. The graph structure propagates signal to unlabeled nodes via homophily. No PyTorch dependency — pure NumPy/SciPy for eval-server compatibility.
 
 **Architecture:** Input (10 features) → GCNLayer(10→5, tanh) → LinearOutputLayer(5→1)
 
 **Features:** `gcn_pred`, `gcn_in_graph`
+
+---
+
+### v6 — Graph Convolutional Network (2-layer, multi-scale) ([src/featurizers/v6_gcn/featurizer_submission_6.py](src/featurizers/v6_gcn/featurizer_submission_6.py))
+**Approach:** Extends v5 to a 2-layer GCN capturing 2-hop neighborhoods, with JK-Net style (Xu et al., ICML 2018) multi-scale output — emitting 1-hop embeddings, 2-hop embeddings, and a scalar prediction simultaneously.
+
+**Key idea:** With 3 months of CDR data the graph is dense enough that 2-hop aggregation captures "friends-of-friends" wealth clustering that per-node and 1-hop features fundamentally cannot encode. Concatenating 1-hop and 2-hop representations lets downstream models (Lasso for the scalar, RF/LightGBM for the embeddings) select the most useful neighborhood scale.
+
+**Architecture:** Input (13 features) → GCN(13→16, tanh) → GCN(16→16, tanh) → LinearOut(16→1)
+
+**Outputs (34 features):** `gcn_h1_0..15`, `gcn_h2_0..15`, `gcn_pred`, `gcn_in_graph`
+
+**Performance (merged with CIDER baseline):** Holdout R² = **0.308** (95% CI 0.289–0.334), Pearson 0.565, Spearman 0.554.
 
 ---
 
@@ -174,7 +191,7 @@ Results are emailed from `featurizationtestserver@gmail.com` and logged to the l
 
 ## Author
 
-**Caleb Lee** — Undergraduate Researcher, Machine Learning & Feature Engineering  
+**Caleb Lee** — Undergraduate Researcher, Machine Learning & Feature Engineering
 UC Berkeley Global Opportunity Lab
 
 ---
