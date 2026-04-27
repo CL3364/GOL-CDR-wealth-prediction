@@ -4,15 +4,16 @@
 # Architecture: 2-layer GCN (Kipf & Welling, ICLR 2017)
 #   Input (10 features) → GCNLayer(10→5, tanh) → LinearOutputLayer(5→1)
 #
-# Semi-supervised training (proxy target):
-#   Consumption labels are unavailable inside featurize(), so we train
-#   the GCN to predict log_mobiledata_days (r=0.634 with consumption)
-#   using phones with mobile data records as the labeled set.
-#   The graph structure propagates signal to unlabeled nodes via homophily.
-#   Fallback: active_day_fraction proxy if mobile_data is unavailable.
+# Training target (two modes):
+#   Primary  : log_consumption (real labels) when consumption DataFrame is passed.
+#              Labeled set = phones appearing in consumption index AND the CDR graph.
+#              Matches CDR GCN.ipynb cell 12 exactly.
+#   Fallback : proxy target when consumption is None (holdout set).
+#              log_mobiledata_days (r=0.634) if available, else active_day_fraction.
+#              The graph propagates proxy signal to unlabeled nodes via homophily.
 #
 # Output: gcn_pred, gcn_in_graph  (matches CDR GCN.ipynb cell 13)
-#   gcn_pred     — scalar predicted log-consumption proxy per phone
+#   gcn_pred     — scalar predicted log-consumption per phone
 #   gcn_in_graph — 1.0 for all CDR phones; downstream fillna(0) marks non-CDR phones
 #
 # Hyperparameters (match CDR GCN.ipynb cell 12):
@@ -29,7 +30,8 @@ from sklearn.model_selection import train_test_split
 class Featurizer:
 
     def name(self):
-        return 'gcn'
+        return '' 
+        'gcn_v1'
 
     def featurize(
         self,
@@ -38,7 +40,8 @@ class Featurizer:
         mobile_data=None,
         recharges=None,
         antennas=None,
-        shapefiles=None
+        shapefiles=None,
+        consumption=None
     ):
         if cdr is None or len(cdr) == 0:
             return pd.DataFrame()
@@ -267,78 +270,125 @@ class Featurizer:
                     self.W -= optim.lr * (dW + dW_wd)
                     self.b -= optim.lr * db
 
-        # ── Proxy-supervised training ─────────────────────────────────────────
-        # Consumption labels are unavailable at featurize() time.
-        # We train the GCN semi-supervised on a proxy target:
+        # ── GCN training ──────────────────────────────────────────────────────
+        # Two modes depending on whether consumption labels are available:
         #
-        #   Primary  : log_mobiledata_days  (r=0.634 with consumption)
-        #              Labeled = phones with any mobile data records
-        #   Fallback : active_day_fraction  (r=0.524, always computable from CDR)
-        #              Labeled = phones with >0 active days (all callers)
-        #
-        # The graph structure (A_hat) propagates signal to unlabeled nodes via
-        # homophily — wealthy users tend to call other wealthy users — giving
-        # the embeddings neighborhood-level consumption signal.
+        #   Real labels: log_consumption from consumption DataFrame (non-holdout set).
+        #                Labeled set = phones in both consumption index and CDR graph.
+        #                Matches CDR GCN.ipynb cell 12 exactly.
+        #   Proxy labels (fallback for holdout): log_mobiledata_days (r=0.634)
+        #                or active_day_fraction (r=0.524) if mobile_data unavailable.
+        #                Graph homophily propagates proxy signal to unlabeled nodes.
         #
         # Hyperparameters match CDR GCN.ipynb cell 12:
         #   lr=0.2, wd=0.025, N_HIDDEN=5, PATIENCE=500, n_epochs=20000
 
         N_HIDDEN = 5
 
-        # Select proxy target: log_mobiledata_days if available, else active_day_fraction
-        proxy_vals = feat['log_mobiledata_days'].values.copy()
-        proxy_mask = proxy_vals > 0
-        if proxy_mask.sum() < 20:
-            proxy_vals = feat['active_day_fraction'].values.copy()
-            proxy_mask = proxy_vals > 0
+        # ── Label selection: real consumption (preferred) or proxy (fallback) ──
+        # Matches CDR GCN.ipynb cell 12 when consumption is provided.
+        # Falls back to proxy target for holdout phones where consumption is None.
+        labeled_idx        = None
+        Y_labeled          = None
+        _using_consumption = False
 
-        labeled_idx = np.where(proxy_mask)[0]
+        if consumption is not None and len(consumption) > 0:
+            # Resolve log_consumption — accept pre-computed column or compute it
+            if isinstance(consumption, pd.Series):
+                # Server passed a bare Series — treat it as log_consumption directly
+                log_cons = pd.to_numeric(consumption, errors='coerce').dropna()
+            elif 'log_consumption' in consumption.columns:
+                log_cons = pd.to_numeric(
+                    consumption['log_consumption'], errors='coerce'
+                ).dropna()
+            elif 'consumption' in consumption.columns:
+                log_cons = np.log1p(
+                    pd.to_numeric(consumption['consumption'], errors='coerce')
+                ).dropna()
+            else:
+                log_cons = None
+
+            if log_cons is not None:
+                # Align consumption index with CDR graph — matches Cell 12 exactly
+                labeled_phones = [p for p in log_cons.index if p in p2i]
+                if len(labeled_phones) >= 20:
+                    labeled_idx        = np.array([p2i[p] for p in labeled_phones])
+                    Y_labeled          = log_cons.loc[labeled_phones].values
+                    _using_consumption = True
+
+        if labeled_idx is None:
+            # Fallback proxy: log_mobiledata_days (r=0.634), then active_day_fraction
+            proxy_vals = feat['log_mobiledata_days'].values.copy()
+            proxy_mask = proxy_vals > 0
+            if proxy_mask.sum() < 20:
+                proxy_vals = feat['active_day_fraction'].values.copy()
+                proxy_mask = proxy_vals > 0
+            labeled_idx = np.where(proxy_mask)[0]
+            Y_labeled   = proxy_vals[labeled_idx]
 
         np.random.seed(42)
         gcn1 = GCNLayer(10, N_HIDDEN, name='L1')
         outl = LinearOutputLayer(N_HIDDEN, name='OUT')
 
         if len(labeled_idx) >= 20:
-            # 80/20 train/val split on labeled nodes for early stopping
-            # Matches CDR GCN.ipynb cell 12 structure
-            tr_rel, te_rel = train_test_split(
-                np.arange(len(labeled_idx)), test_size=0.2, random_state=42
-            )
-            train_nodes = labeled_idx[tr_rel]
-            test_nodes  = labeled_idx[te_rel]
-            Y_train     = proxy_vals[train_nodes]
-            Y_test      = proxy_vals[test_nodes]
-
-            # Init bias to mean target — avoids thousands of epochs to converge
-            # (same critical fix as CDR GCN.ipynb cell 12)
-            outl.b[0] = float(Y_train.mean())
             opt = GradDescentOptim(lr=0.2, wd=0.025)
 
-            best_loss = np.inf
-            best_W0   = gcn1.W.copy(); best_W1 = outl.W.copy(); best_b = outl.b.copy()
-            es_count  = 0
-            PATIENCE  = 500
+            if _using_consumption:
+                # ── Real consumption labels: train on ALL labeled phones ────────
+                # No val split — use 100% of supervision. L2 regularization
+                # (wd=0.025) prevents overfitting; stop when training loss plateaus.
+                outl.b[0] = float(Y_labeled.mean())
+                prev_loss = np.inf
+                es_count  = 0
 
-            for _ in range(20000):
-                H1   = gcn1.forward(A_hat, X_gcn)
-                Yhat = outl.forward(H1)
+                for _ in range(20000):
+                    H1      = gcn1.forward(A_hat, X_gcn)
+                    Yhat    = outl.forward(H1)
+                    tr_loss = outl.mse(Yhat, Y_labeled, labeled_idx)
+                    outl.backward(opt, Yhat, Y_labeled, labeled_idx, update=True)
+                    gcn1.backward(opt, update=True)
+                    if tr_loss < prev_loss - 1e-7:
+                        prev_loss = tr_loss
+                        es_count  = 0
+                    else:
+                        es_count += 1
+                        if es_count >= 500:
+                            break
 
-                te_loss = outl.mse(Yhat, Y_test, test_nodes)
+            else:
+                # ── Proxy labels: 80/20 val split + val-loss early stopping ────
+                tr_rel, te_rel = train_test_split(
+                    np.arange(len(labeled_idx)), test_size=0.2, random_state=42
+                )
+                train_nodes = labeled_idx[tr_rel]
+                test_nodes  = labeled_idx[te_rel]
+                Y_train     = Y_labeled[tr_rel]
+                Y_test      = Y_labeled[te_rel]
 
-                outl.backward(opt, Yhat, Y_train, train_nodes, update=True)
-                gcn1.backward(opt, update=True)
+                outl.b[0] = float(Y_train.mean())
+                best_loss = np.inf
+                best_W0   = gcn1.W.copy(); best_W1 = outl.W.copy(); best_b = outl.b.copy()
+                es_count  = 0
 
-                if te_loss < best_loss:
-                    best_loss = te_loss
-                    best_W0 = gcn1.W.copy(); best_W1 = outl.W.copy(); best_b = outl.b.copy()
-                    es_count = 0
-                else:
-                    es_count += 1
-                    if es_count >= PATIENCE:
-                        break
+                for _ in range(20000):
+                    H1   = gcn1.forward(A_hat, X_gcn)
+                    Yhat = outl.forward(H1)
 
-            # Restore best weights (matches CDR GCN.ipynb cell 12)
-            gcn1.W = best_W0; outl.W = best_W1; outl.b = best_b
+                    te_loss = outl.mse(Yhat, Y_test, test_nodes)
+                    outl.backward(opt, Yhat, Y_train, train_nodes, update=True)
+                    gcn1.backward(opt, update=True)
+
+                    if te_loss < best_loss:
+                        best_loss = te_loss
+                        best_W0 = gcn1.W.copy(); best_W1 = outl.W.copy(); best_b = outl.b.copy()
+                        es_count = 0
+                    else:
+                        es_count += 1
+                        if es_count >= 500:
+                            break
+
+                # Restore best weights (matches CDR GCN.ipynb cell 12)
+                gcn1.W = best_W0; outl.W = best_W1; outl.b = best_b
 
         # ── Final forward pass (mirrors CDR GCN.ipynb cell 12 / cell 13) ───────
         # Architecture is 10 → 5 (tanh) → 1 (linear): single scalar output per phone.

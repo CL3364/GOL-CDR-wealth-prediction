@@ -5,7 +5,7 @@
 #   Input (13 features) -> GCNLayer1(13->16, tanh) -> GCNLayer2(16->16, tanh)
 #                       -> LinearOutputLayer(16->1, training head only)
 #
-# Key change from submission_5.1 (gcn_v2):
+# Key change from submission_5:
 #   - 2 GCN layers instead of 1: captures 2-hop neighborhood structure.
 #     With 3 months of CDR data, the graph is dense enough for 2-hop
 #     aggregation to capture transitive homophily (wealth clustering
@@ -47,6 +47,16 @@
 #   Manageable for ~600-1000 labeled phones with early stopping.
 #   Output is 34 features (16 H1 + 16 H2 + scalar + flag) but training
 #   parameters remain 481 -- JK-Net output adds zero training cost.
+# 
+# Performance:
+#   RF Stand-Alone
+#       Holdout R²:       0.2612  (95% CI: 0.2321 – 0.2924)
+#       Pearson:  0.5196  (95% CI: 0.4861 – 0.5621)
+#       Holdout Spearman: 0.5069  (95% CI: 0.4699 – 0.5510)
+#   RF Merged with Existing Features
+#       Holdout R²:       0.3083  (95% CI: 0.2892 – 0.3336)
+#       Pearson:  0.5647  (95% CI: 0.5345 – 0.5976)
+#       Holdout Spearman: 0.5537  (95% CI: 0.5147 – 0.5934)
 #
 import numpy as np
 import pandas as pd
@@ -59,7 +69,7 @@ from sklearn.model_selection import train_test_split
 class Featurizer:
 
     def name(self):
-        return 'gcn_v3'
+        return 'gcn'
 
     def featurize(
         self,
