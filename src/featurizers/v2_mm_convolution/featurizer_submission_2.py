@@ -119,7 +119,7 @@ def extract_mobile_money_features(amount_series, tau=30.0, window=30):
 class Featurizer:
 
     def name(self):
-        return 'mm_convolusion'
+        return 'mm_convolution'
 
     def featurize(
         self,
