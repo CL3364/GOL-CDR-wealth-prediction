@@ -4,29 +4,48 @@
 
 Feature engineering research for predicting household wealth from mobile phone data (Call Detail Records). Features are evaluated against real 2018 Togo CDR data on a Google Cloud Run leaderboard.
 
-> **Best result:** Featurizer 3 ranked **#1 of 10 researchers**, advancing CIDER's R² from **0.19 → 0.23** on real Togo CDR data. The v6 GCN lifts holdout R² to **0.31** when merged with CIDER baseline features.
+> **Headline result — `featurizer_submission_6.py` (v6, 2-layer GCN) is the best-performing and most comprehensive featurizer in this project, lifting holdout R² from 0.26 → 0.32 on real Togo CDR data.** It is the reference implementation that defines the baseline idea of this work.
 
 ---
 
-## ⭐ How to Read This Repository
+## ⭐ Start Here — `featurizer_submission_6.py`
 
-> **The submission file you want is the one without a decimal in its name.**
+If you are looking at this repository for the first time, the file you want to read is:
+
+### 👉 [`src/featurizers/v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py)
+
+This is the **best-performing**, **most comprehensive**, and **canonical** featurizer in this project — a 2-layer Graph Convolutional Network (Kipf & Welling, ICLR 2017) with JK-Net multi-scale output (Xu et al., ICML 2018), trained from scratch in pure NumPy/SciPy. It encodes the central idea of the project: that 2-hop graph propagation over the CDR call graph captures wealth-relevant homophily (friends-of-friends consumption clustering) that per-user features fundamentally cannot.
+
+**Performance:** holdout R² **0.26 → 0.32** (an improvement of +0.06 absolute, ~23% relative) when merged with the CIDER baseline feature set. Pearson 0.565, Spearman 0.554 (95% CI 0.289–0.334).
+
+**Open it to investigate:**
+
+```bash
+# View the headline featurizer
+cat src/featurizers/v6_gcn/featurizer_submission_6.py
+
+# Or open it in your editor
+code src/featurizers/v6_gcn/featurizer_submission_6.py     # VS Code
+open src/featurizers/v6_gcn/featurizer_submission_6.py     # macOS default
+```
+
+Everything else in this repository — earlier versions (v1–v5), graph-algorithm catalogue (v7), final ensemble (v8) — is either preparation for, or extension of, the v6 GCN. **Read v6 first.**
+
+---
+
+## How to Read This Repository
+
+> **Inside each `src/featurizers/<version>/` folder, the file named `featurizer_submission_<N>.py` (no decimal) is the headline submission for that version.** Files with decimals (`3.1.py`, `7.52.py`, etc.) are intermediate variants and per-feature ablations kept for reproducibility — not final submissions.
 >
-> Inside each `src/featurizers/<version>/` folder, the file named **`featurizer_submission_<N>.py`** (no decimal — e.g., `featurizer_submission_3.py`, `featurizer_submission_6.py`, `featurizer_submission_7.py`) is the **completed, headline submission** for that version. It is the best-performing, most-polished version of that approach and the one that was actually submitted to the eval server.
->
-> Files with decimals — `featurizer_submission_3.1.py`, `3.2.py`, `7.1.py` … `7.52.py`, etc. — are intermediate variants, ablations, and per-feature isolation studies kept for transparency and reproducibility. **They are not the final submissions.**
->
-> If you are reviewing this project, **navigate directly to the no-decimal files**:
->
-> | Version | Read this file |
-> |---|---|
-> | v1 — Mobility | [`src/featurizers/v1_mobility/featurizer_submission_1.py`](src/featurizers/v1_mobility/featurizer_submission_1.py) |
-> | v2 — Mobile-money convolution | [`src/featurizers/v2_mm_convolution/featurizer_submission_2.py`](src/featurizers/v2_mm_convolution/featurizer_submission_2.py) |
-> | v3 — Multi-source behavioral ★ | [`src/featurizers/v3_multisource/featurizer_submission_3.py`](src/featurizers/v3_multisource/featurizer_submission_3.py) |
-> | v4 — Spectral graph embeddings | [`src/featurizers/v4_spectral/featurizer_submission_4.py`](src/featurizers/v4_spectral/featurizer_submission_4.py) |
-> | v5 — 1-layer GCN (draft) | [`src/featurizers/v5_gcn_draft/featurizer_submission_5.py`](src/featurizers/v5_gcn_draft/featurizer_submission_5.py) |
-> | v6 — 2-layer GCN | [`src/featurizers/v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py) |
-> | v7 — Graph algorithms catalogue | [`src/featurizers/v7_algorithms/featurizer_submission_7.py`](src/featurizers/v7_algorithms/featurizer_submission_7.py) |
+> | Version | Read this file | Role |
+> |---|---|---|
+> | **v6 — 2-layer GCN ★ best** | [`src/featurizers/v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py) | **Canonical headline featurizer — R² 0.26 → 0.32** |
+> | v1 — Mobility | [`src/featurizers/v1_mobility/featurizer_submission_1.py`](src/featurizers/v1_mobility/featurizer_submission_1.py) | Geographic-mobility baseline |
+> | v2 — Mobile-money convolution | [`src/featurizers/v2_mm_convolution/featurizer_submission_2.py`](src/featurizers/v2_mm_convolution/featurizer_submission_2.py) | MM recency-weighted features |
+> | v3 — Multi-source behavioral | [`src/featurizers/v3_multisource/featurizer_submission_3.py`](src/featurizers/v3_multisource/featurizer_submission_3.py) | CDR + MM + mobile-data fusion |
+> | v4 — Spectral graph embeddings | [`src/featurizers/v4_spectral/featurizer_submission_4.py`](src/featurizers/v4_spectral/featurizer_submission_4.py) | Laplacian eigenvectors |
+> | v5 — 1-layer GCN (draft) | [`src/featurizers/v5_gcn_draft/featurizer_submission_5.py`](src/featurizers/v5_gcn_draft/featurizer_submission_5.py) | Predecessor of v6 |
+> | v7 — Graph algorithms catalogue | [`src/featurizers/v7_algorithms/featurizer_submission_7.py`](src/featurizers/v7_algorithms/featurizer_submission_7.py) | 52-algorithm survey |
 
 ---
 
@@ -42,8 +61,8 @@ The core task: given raw CDR (Call Detail Records) and mobile money transaction 
 
 | Submission | Name | Key Approach | Real-Data R² |
 |---|---|---|---|
-| [`v3_multisource/featurizer_submission_3.py`](src/featurizers/v3_multisource/featurizer_submission_3.py) | `usage_features` | Multi-source behavioral (CDR + MM + mobile data) | **0.23** ← #1 |
-| [`v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py) | 2-layer GCN | 2-hop graph embedding + JK-Net output | **0.31** (merged) |
+| [`v6_gcn/featurizer_submission_6.py`](src/featurizers/v6_gcn/featurizer_submission_6.py) ★ best | 2-layer GCN | 2-hop graph embedding + JK-Net output | **0.26 → 0.32** (merged) |
+| [`v3_multisource/featurizer_submission_3.py`](src/featurizers/v3_multisource/featurizer_submission_3.py) | `usage_features` | Multi-source behavioral (CDR + MM + mobile data) | **0.23** ← prior #1 |
 | [`v7_algorithms/featurizer_submission_7.py`](src/featurizers/v7_algorithms/featurizer_submission_7.py) | `graph_algorithms` | 52-algorithm graph-feature catalogue (centrality, community, embeddings, mobility) | — |
 | [`v2_mm_convolution/featurizer_submission_2.py`](src/featurizers/v2_mm_convolution/featurizer_submission_2.py) | `mm_convolution` | Mobile money recency convolution | — |
 | [`v1_mobility/featurizer_submission_1.py`](src/featurizers/v1_mobility/featurizer_submission_1.py) | `n_significant_places` | Mobility geography | — |
